@@ -7,3 +7,5 @@ node_modules/
 .next/
 .pytest_cache/
 backend/data/*.zip
+backend/data/official/
+backend/.env
