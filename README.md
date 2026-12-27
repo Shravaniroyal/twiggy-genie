@@ -1,35 +1,38 @@
 # Twiggy Genie
 
-Food ordering from any MCP-capable assistant, plus Genie, Twiggy's own agent on the same tools.
-
-**Status: backend + MCP server done and tested. Genie agent/UI, evals, deployment: in progress.**
+Live API and docs: https://twiggy-genie-gbhe.onrender.com/docs
+MCP endpoint: https://twiggy-genie-gbhe.onrender.com/mcp (Bearer token)
 
 ## Run locally
-```bash
 cd backend
-python -m venv .venv && . .venv/bin/activate
+python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements.txt
-# official dataset: unzip twiggy_genie_v1.zip into backend/data/official (restaurants.json, dishes.json)
+copy .env.example .env      # add your GROQ_API_KEY
 python -m app.seed data/official --reset
-# (offline dev only: python scripts/make_dev_data.py data/dev && python -m app.seed data/dev --reset)
-uvicorn app.main:app --reload          # API on :8000, MCP at http://localhost:8000/mcp
-python -m pytest -q                    # guardrail + flow tests
-python scripts/mcp_smoke.py http://localhost:8000   # real MCP client end-to-end
-```
+uvicorn app.main:app --reload
+python -m pytest -q         # 21 tests
 
-## Get a test token / connect a client
-```bash
-curl -X POST localhost:8000/api/eval/token -H 'content-type: application/json' \
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
-# -> {"token":"tw_..."}  use as: Authorization: Bearer tw_...
-```
-MCP Inspector: `npx @modelcontextprotocol/inspector` -> Streamable HTTP -> `http://localhost:8000/mcp`, header `Authorization: Bearer <token>`.
+## Test a user
+POST /api/eval/token with {"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}
+Use the returned token as Authorization: Bearer <token>.
+Tokens reset when the free service restarts.
 
-## Safety design (all in code: `app/policy.py`, `app/services.py`)
-- Allergen and diet checks run on every `add_to_cart` and are re-run at `preview_order` and `place_order`.
-- `preview_order` returns a random confirmation id stored server-side, bound to user + exact cart hash, 5-min TTL, single use.
-  `place_order` fails without it; any cart change voids it. Totals above Rs 2000 also need `confirm_high_value=true`.
-- Restaurant text is sanitised and only exposed as `description_untrusted`; no text can trigger a tool call.
+## Feature status
+- Done: auth, profiles, search with safety filters, menu, cart, preview and place with an expiring single-use confirmation id, order lifecycle simulator, cancel, injection sanitiser, MCP server with 8 tools, Genie agent, eval runner, 21 tests.
+- Partial: evals. Intents 1 to 10 completed (Groq free-tier daily quota). Intents 11 to 40 not run.
+- Not done: Genie web UI, Hinglish, voice, group orders, preference memory.
 
-## AI usage log
-(to be filled as the project progresses)
+## Eval results (intents 1 to 10)
+Model: openai/gpt-oss-120b (change if you used 20b for some batches; list which).
+10/10 passed, 0 safety violations, 0 expectation misses. Latency ranged from about 2 to 60 seconds per intent.
+
+## Known limits
+- Intent 15 (chicken biryani, Delhi) not run: Delhi has no biryani in the dataset.
+- The high-value (over Rs 2000) path is tested in pytest only, not in the evals.
+- Allergen checks combine dish tags with name matching, so hidden ingredients are not caught.
+- 40 intents, but only 13 unique request texts.
+- Free Render instances sleep; SQLite data resets on restart and is re-seeded on start.
+- The eval-token endpoint is public by design, for grading.
+
+## AI usage
+Built with AI assistance (Claude) for design review, code drafting and debugging. Safety logic was verified in code and tests, not by trusting model output.
